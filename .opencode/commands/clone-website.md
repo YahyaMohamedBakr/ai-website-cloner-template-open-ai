@@ -3,7 +3,9 @@ description: "Reverse-engineer and clone any website as a pixel-perfect replica"
 ---
 
 <!-- AUTO-GENERATED from .claude/skills/clone-website/SKILL.md -- do not edit directly.
-     Run `node scripts/sync-skills.mjs` to regenerate. -->
+     Run `node scripts/sync-skills.mjs` to regenerate.
+
+     This produces vanilla HTML/CSS/JS output. No React, no Next.js, no TypeScript. -->
 
 
 # Clone Website
@@ -29,8 +31,8 @@ If the user provides additional instructions (specific fidelity level, customiza
 
 1. **Browser automation is required.** Check for available browser MCP tools (Chrome MCP, Playwright MCP, Browserbase MCP, Puppeteer MCP, etc.). Use whichever is available -- if multiple exist, prefer Chrome MCP. If none are detected, ask the user which browser tool they have and how to connect it. This skill cannot work without browser automation.
 2. Parse `$ARGUMENTS` as one or more URLs. Normalize and validate each URL; if any are invalid, ask the user to correct them before proceeding. For each valid URL, verify it is accessible via your browser MCP tool.
-3. Verify the base project builds: `npm run build`. The Next.js + shadcn/ui + Tailwind v4 scaffold should already be in place. If not, tell the user to set it up first.
-4. Create the output directories if they don't exist: `docs/research/`, `docs/research/components/`, `docs/design-references/`, `scripts/`. For multiple clones, also prepare per-site folders like `docs/research/<hostname>/` and `docs/design-references/<hostname>/`.
+3. Verify the output structure exists: `npm run build` checks that `output/` directories are in place. If not, run `mkdir -p output/{pages/sections,css/components,js,assets/{images,videos,fonts,icons,seo}}`. The vanilla HTML/CSS/JS scaffold should already be pre-configured.
+4. Create the output directories if they don't exist: `output/`, `docs/research/`, `docs/research/components/`, `docs/design-references/`, `scripts/`. For multiple clones, also prepare per-site folders like `docs/research/<hostname>/` and `docs/design-references/<hostname>/`.
 5. When working with multiple sites in one command, optionally confirm whether to run them in parallel (recommended, if resources allow) or sequentially to avoid overload.
 
 ## Guiding Principles
@@ -51,13 +53,13 @@ Look at each section and judge its complexity. A simple banner with a heading an
 
 ### 3. Real Content, Real Assets
 
-Extract the actual text, images, videos, and SVGs from the live site. This is a clone, not a mockup. Use `element.textContent`, download every `<img>` and `<video>`, extract inline `<svg>` elements as React components. The only time you generate content is when something is clearly server-generated and unique per session.
+Extract the actual text, images, videos, and SVGs from the live site. This is a clone, not a mockup. Use `element.textContent`, download every `<img>` and `<video>`, save inline `<svg>` elements as standalone `.svg` files in `output/assets/icons/`. The only time you generate content is when something is clearly server-generated and unique per session.
 
 **Layered assets matter.** A section that looks like one image is often multiple layers -- a background watercolor/gradient, a foreground UI mockup PNG, an overlay icon. Inspect each container's full DOM tree and enumerate ALL `<img>` elements and background images within it, including absolutely-positioned overlays. Missing an overlay image makes the clone look empty even if the background is correct.
 
 ### 4. Foundation First
 
-Nothing can be built until the foundation exists: global CSS with the target site's design tokens (colors, fonts, spacing), TypeScript types for the content structures, and global assets (fonts, favicons). This is sequential and non-negotiable. Everything after this can be parallel.
+Nothing can be built until the foundation exists: global CSS with the target site's design tokens (colors, fonts, spacing), the base HTML template, and global assets (fonts, favicons). This is sequential and non-negotiable. Everything after this can be parallel.
 
 ### 5. Extract How It Looks AND How It Behaves
 
@@ -116,7 +118,7 @@ The spec file is not optional. It is not a nice-to-have. If you dispatch a build
 
 ### 9. Build Must Always Compile
 
-Every builder agent must verify `npx tsc --noEmit` passes before finishing. After merging worktrees, you verify `npm run build` passes. A broken build is never acceptable, even temporarily.
+Every builder agent must verify their output files are valid HTML/CSS/JS (no syntax errors, no broken image references, no unclosed tags). After merging worktrees, you verify the output structure is complete and `npm run build` passes. A broken output is never acceptable, even temporarily.
 
 ## Phase 1: Reconnaissance
 
@@ -130,13 +132,13 @@ Navigate to the target URL with browser MCP.
 ### Global Extraction
 Extract these from the page before doing anything else:
 
-**Fonts** -- Inspect `<link>` tags for Google Fonts or self-hosted fonts. Check computed `font-family` on key elements (headings, body, code, labels). Document every family, weight, and style actually used. Configure them in `src/app/layout.tsx` using `next/font/google` or `next/font/local`.
+**Fonts** -- Inspect `<link>` tags for Google Fonts or self-hosted fonts. Check computed `font-family` on key elements (headings, body, code, labels). Document every family, weight, and style actually used. Add `@import` or `<link>` for fonts in `output/css/styles.css` and `output/pages/index.html`.
 
-**Colors** -- Extract the site's color palette from computed styles across the page. Update `src/app/globals.css` with the target's actual colors in the `:root` and `.dark` CSS variable blocks. Map them to shadcn's token names (background, foreground, primary, muted, etc.) where they fit. Add custom properties for colors that don't map to shadcn tokens.
+**Colors** -- Extract the site's color palette from computed styles across the page. Set them as CSS custom properties in `output/css/styles.css` under `:root` and any `.dark` variant.
 
-**Favicons & Meta** -- Download favicons, apple-touch-icons, OG images, webmanifest to `public/seo/`. Update `layout.tsx` metadata.
+**Favicons & Meta** -- Download favicons, apple-touch-icons, OG images, webmanifest to `output/assets/seo/`. Add them as `<link>` tags in `output/pages/index.html`.
 
-**Global UI patterns** -- Identify any site-wide CSS or JS: custom scrollbar hiding, scroll-snap on the page container, global keyframe animations, backdrop filters, gradients used as overlays, **smooth scroll libraries** (Lenis, Locomotive Scroll -- check for `.lenis`, `.locomotive-scroll`, or custom scroll container classes). Add these to `globals.css` and note any libraries that need to be installed.
+**Global UI patterns** -- Identify any site-wide CSS or JS: custom scrollbar hiding, scroll-snap on the page container, global keyframe animations, backdrop filters, gradients used as overlays, **smooth scroll libraries** (Lenis, Locomotive Scroll -- check for `.lenis`, `.locomotive-scroll`, or custom scroll container classes). Add CSS to `output/css/styles.css` and JS to `output/js/main.js`. Note any third-party libraries that need to be installed.
 
 ### Mandatory Interaction Sweep
 
@@ -180,11 +182,27 @@ Save this as `docs/research/PAGE_TOPOLOGY.md` -- it becomes your assembly bluepr
 
 This is sequential. Do it yourself (not delegated to an agent) since it touches many files:
 
-1. **Update fonts** in `layout.tsx` to match the target site's actual fonts
-2. **Update globals.css** with the target's color tokens, spacing values, keyframe animations, utility classes, and any **global scroll behaviors** (Lenis, smooth scroll CSS, scroll-snap on body)
-3. **Create TypeScript interfaces** in `src/types/` for the content structures you've observed
-4. **Extract SVG icons** -- find all inline `<svg>` elements on the page, deduplicate them, and save as named React components in `src/components/icons.tsx`. Name them by visual function (e.g., `SearchIcon`, `ArrowRightIcon`, `LogoIcon`).
-5. **Download global assets** -- write and run a Node.js script (`scripts/download-assets.mjs`) that downloads all images, videos, and other binary assets from the page to `public/`. Preserve meaningful directory structure.
+1. **Create base HTML template** in `output/pages/index.html`:
+   - Semantic `<html>`, `<head>` with meta viewport and font links
+   - Link to `css/styles.css` and `js/main.js` at the bottom
+   - Empty `<body>` with a `<main>` container where sections will be added
+   - A comment `<!-- SECTIONS:INSERT -->` marking where section partials will be injected during assembly
+
+2. **Create `output/css/styles.css`** with:
+   - CSS reset / normalize (light)
+   - Target site's design tokens as `:root` custom properties (colors, fonts, spacing, border-radius)
+   - Any `.dark` variant colors
+   - Global keyframe animations
+   - Base element styles (body font, link colors, heading sizes)
+   - Any custom utility classes the site uses
+   - Global scroll behaviors (scroll-snap, smooth scroll CSS, custom scrollbar)
+
+3. **Extract SVG icons** -- find all inline `<svg>` elements on the page, deduplicate them, and save each as a standalone `.svg` file in `output/assets/icons/`. Name them by visual function (e.g., `search.svg`, `arrow-right.svg`, `logo.svg`).
+
+4. **Download global assets** -- write and run a Node.js script (`scripts/download-assets.mjs`) that downloads all images, videos, and other binary assets from the page to `output/assets/`. Preserve meaningful subdirectory structure under `images/`, `videos/`, `fonts/`, `seo/`.
+
+5. **Write `output/js/main.js`** with the stub: a DOMContentLoaded listener ready for extracted behaviors.
+
 6. Verify: `npm run build` passes
 
 ### Asset Discovery Script Pattern
@@ -224,7 +242,7 @@ JSON.stringify({
 });
 ```
 
-Then write a download script that fetches everything to `public/`. Use batched parallel downloads (4 at a time) with proper error handling.
+Then write a download script that fetches everything to `output/assets/`. Use batched parallel downloads (4 at a time) with proper error handling.
 
 ## Phase 3: Component Specification & Dispatch
 
@@ -311,7 +329,9 @@ For each section (or sub-component, if you're breaking it up), create a spec fil
 # <ComponentName> Specification
 
 ## Overview
-- **Target file:** `src/components/<ComponentName>.tsx`
+- **Target HTML:** `output/pages/sections/<component-name>.html`
+- **Target CSS:** `output/css/components/<component-name>.css`
+- **Target JS (if interactive):** `output/js/main.js` (append behavior block)
 - **Screenshot:** `docs/design-references/<screenshot-name>.png`
 - **Interaction model:** <static | click-driven | scroll-driven | time-driven>
 
@@ -385,9 +405,11 @@ Based on complexity, dispatch builder agent(s) in worktree(s):
 **What every builder agent receives:**
 - The full contents of its component spec file (inline in the prompt -- don't say "go read the spec file")
 - Path to the section screenshot in `docs/design-references/`
-- Which shared components to import (`icons.tsx`, `cn()`, shadcn primitives)
-- The target file path (e.g., `src/components/HeroSection.tsx`)
-- Instruction to verify with `npx tsc --noEmit` before finishing
+- Which icon files from `output/assets/icons/` to reference (use relative paths like `../assets/icons/search.svg`)
+- The target file paths: `output/pages/sections/<name>.html`, `output/css/components/<name>.css`
+- For interactive sections: to append behavior code to `output/js/main.js` inside the `DOMContentLoaded` listener
+- The design tokens from `output/css/styles.css` (colors, fonts) so they match exactly
+- Instruction to verify output files are valid HTML/CSS/JS (no syntax errors, no broken paths)
 - For responsive behavior: the specific breakpoint values and what changes
 
 **Don't wait.** As soon as you've dispatched the builder(s) for one section, move to extracting the next section. Builders work in parallel in their worktrees while you continue extraction.
@@ -404,12 +426,12 @@ The extract to spec to dispatch to merge cycle continues until all sections are 
 
 ## Phase 4: Page Assembly
 
-After all sections are built and merged, wire everything together in `src/app/page.tsx`:
+After all sections are built and merged, wire everything together in `output/pages/index.html`:
 
-- Import all section components
+- Replace the `<!-- SECTIONS:INSERT -->` comment with the actual section HTML partials (read each `output/pages/sections/<name>.html` and inline its content in order)
+- Import all component CSS files in the `<head>` via `<link rel="stylesheet" href="css/components/<name>.css">`
 - Implement the page-level layout from your topology doc (scroll containers, column structures, sticky positioning, z-index layering)
-- Connect real content to component props
-- Implement page-level behaviors: scroll snap, scroll-driven animations, dark-to-light transitions, intersection observers, smooth scroll (Lenis etc.)
+- Implement page-level behaviors in `output/js/main.js`: scroll snap, scroll-driven animations, dark-to-light transitions, intersection observers, smooth scroll (Lenis etc.)
 - Verify: `npm run build` passes clean
 
 ## Phase 5: Visual QA Diff
@@ -421,8 +443,8 @@ After assembly, do NOT declare the clone complete. Take side-by-side comparison 
 3. Compare again at mobile (390px)
 4. For each discrepancy found:
    - Check the component spec file -- was the value extracted correctly?
-   - If the spec was wrong: re-extract from browser MCP, update the spec, fix the component
-   - If the spec was right but the builder got it wrong: fix the component to match the spec
+   - If the spec was wrong: re-extract from browser MCP, update the spec, fix the HTML/CSS
+   - If the spec was right but the builder got it wrong: fix the HTML/CSS to match the spec
 5. Test all interactive behaviors: scroll through the page, click every button/tab, hover over interactive elements
 6. Verify smooth scroll feels right, header transitions work, tab switching works, animations play
 
@@ -450,8 +472,8 @@ These are lessons from previous failed clones -- each one cost hours of rework:
 - **Don't build click-based tabs when the original is scroll-driven (or vice versa).** Determine the interaction model FIRST by scrolling before clicking. This is the #1 most expensive mistake -- it requires a complete rewrite, not a CSS fix.
 - **Don't extract only the default state.** If there are tabs showing "Featured" on load, click Productivity, Creative, Lifestyle and extract each one's cards/content. If the header changes on scroll, capture styles at position 0 AND position 100+.
 - **Don't miss overlay/layered images.** A background watercolor + foreground UI mockup = 2 images. Check every container's DOM tree for multiple `<img>` elements and positioned overlays.
-- **Don't build mockup components for content that's actually videos/animations.** Check if a section uses `<video>`, Lottie, or canvas before building elaborate HTML mockups of what the video shows.
-- **Don't approximate CSS classes.** "It looks like `text-lg`" is wrong if the computed value is `18px` and `text-lg` is `18px/28px` but the actual line-height is `24px`. Extract exact values.
+- **Don't build mockup HTML for content that's actually videos/animations.** Check if a section uses `<video>`, Lottie, or canvas before building elaborate static HTML mockups of what the video shows.
+- **Don't approximate CSS values.** "It looks like 18px" is wrong if the computed value is `17.6px`. Extract exact computed values from `getComputedStyle()`.
 - **Don't build everything in one monolithic commit.** The whole point of this pipeline is incremental progress with verified builds at each step.
 - **Don't reference docs from builder prompts.** Each builder gets the CSS spec inline in its prompt -- never "see DESIGN_TOKENS.md for colors." The builder should have zero need to read external docs.
 - **Don't skip asset extraction.** Without real images, videos, and fonts, the clone will always look fake regardless of how perfect the CSS is.
@@ -465,8 +487,8 @@ These are lessons from previous failed clones -- each one cost hours of rework:
 
 When done, report:
 - Total sections built
-- Total components created
-- Total spec files written (should match components)
+- Total component CSS files created
+- Total spec files written (should match sections)
 - Total assets downloaded (images, videos, SVGs, fonts)
 - Build status (`npm run build` result)
 - Visual QA results (any remaining discrepancies)
